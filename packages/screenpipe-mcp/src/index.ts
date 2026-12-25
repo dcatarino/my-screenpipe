@@ -145,6 +145,29 @@ async function discoverApiKey(): Promise<string> {
   const HIDE_HELPER_WINDOW = { windowsHide: true } as const;
   const budgetLeft = () => Math.max(0, OVERALL_DEADLINE - Date.now());
 
+  // my-screenpipe: when the launcher names a CLI binary, ask that binary and
+  // nothing else. The candidates below run `screenpipe@latest` from npm, which
+  // would download and execute the official build instead of this fork's.
+  const cliPath = process.env.SCREENPIPE_CLI_PATH;
+  if (cliPath) {
+    try {
+      const { stdout } = await execFileAsync(cliPath, ["auth", "token"], {
+        timeout: PER_CANDIDATE_MS,
+        encoding: "utf-8",
+        ...HIDE_HELPER_WINDOW,
+      });
+      const token = String(stdout).trim();
+      if (token.startsWith("sp-")) return token;
+    } catch {
+      // Fall through to the hint below. The error text can include CLI output,
+      // so it is not logged.
+    }
+    process.stderr.write(
+      `[screenpipe-mcp] SCREENPIPE_CLI_PATH is set, but \`${cliPath} auth token\` returned no key.\n`,
+    );
+    return "";
+  }
+
   // 2. CLI via bundled `bun` shipped with the desktop app. The Tauri
   //    externalBin config places `bun` next to the main app exe at a
   //    deterministic install path on each OS, so we don't need PATH —

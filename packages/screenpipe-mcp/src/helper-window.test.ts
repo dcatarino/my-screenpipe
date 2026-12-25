@@ -36,7 +36,7 @@ const answer = (isBunHelper, callback) => {
 };
 cp.execFile = function (file, args, options, callback) {
   record("execFile", file, args, options);
-  return answer(Array.isArray(args) && args[0] === "x", typeof options === "function" ? options : callback);
+  return answer(Array.isArray(args) && (args[0] === "x" || args[0] === "auth"), typeof options === "function" ? options : callback);
 };
 cp.exec = function (command, options, callback) {
   record("exec", command, [], options);
@@ -52,7 +52,7 @@ for (const name of ["execFile", "exec"]) {
 
 type HelperCall = { kind: string; file: string; args: string[]; windowsHide?: boolean };
 
-async function searchWithoutKey(helperToken?: string): Promise<{ calls: HelperCall[]; authorization: (string | undefined)[] }> {
+async function searchWithoutKey(helperToken?: string, cliPath?: string): Promise<{ calls: HelperCall[]; authorization: (string | undefined)[] }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "screenpipe-mcp-helper-window-"));
   const spy = path.join(dir, "helper-spy.cjs");
   const log = path.join(dir, "helpers.jsonl");
@@ -82,6 +82,7 @@ async function searchWithoutKey(helperToken?: string): Promise<{ calls: HelperCa
           SCREENPIPE_BUN_PATH: spy,
           HELPER_SPY_LOG: log,
           ...(helperToken ? { HELPER_SPY_TOKEN: helperToken } : {}),
+          ...(cliPath ? { SCREENPIPE_CLI_PATH: cliPath } : {}),
         },
         stdio: ["pipe", "pipe", "pipe"],
       });
@@ -166,5 +167,21 @@ describe("API-key discovery helpers", () => {
 
     expect(calls).toEqual([expect.objectContaining({ kind: "execFile", args: BUN_HELPER_ARGS, windowsHide: true })]);
     expect(authorization).toContain("Bearer sp-helper-window-key");
+  }, 30_000);
+
+  it("asks only the CLI named by SCREENPIPE_CLI_PATH", async () => {
+    const { calls, authorization } = await searchWithoutKey("sp-own-cli-key", "/opt/own/screenpipe");
+
+    expect(calls).toEqual([
+      expect.objectContaining({ kind: "execFile", file: "/opt/own/screenpipe", args: ["auth", "token"], windowsHide: true }),
+    ]);
+    expect(authorization).toContain("Bearer sp-own-cli-key");
+  }, 30_000);
+
+  it("never falls back to npm when SCREENPIPE_CLI_PATH returns no key", async () => {
+    const { calls } = await searchWithoutKey(undefined, "/opt/own/screenpipe");
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ file: "/opt/own/screenpipe", args: ["auth", "token"] });
   }, 30_000);
 });
